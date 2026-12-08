@@ -1,0 +1,167 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Achados e perdidos</title>
+  <style>
+    :root { --ink:#1d2a33; --muted:#5b6b76; --line:#d6dde2; --bg:#f4f6f8; --card:#ffffff; --accent:#0f766e; --lost:#b4432b; --found:#0f766e; }
+    * { box-sizing: border-box; }
+    body { margin:0; font-family: system-ui, -apple-system, "Segoe UI", sans-serif; background:var(--bg); color:var(--ink); }
+    main { max-width: 640px; margin: 0 auto; padding: 20px 16px 48px; }
+    h1 { font-size: 24px; margin: 0 0 4px; }
+    p.sub { color: var(--muted); margin: 0 0 20px; }
+    section { background: var(--card); border: 1px solid var(--line); border-radius: 12px; padding: 16px; margin-bottom: 16px; }
+    h2 { font-size: 17px; margin: 0 0 12px; }
+    input, select, button { font: inherit; padding: 10px 12px; border: 1px solid var(--line); border-radius: 8px; width: 100%; margin-bottom: 8px; background: #fff; color: var(--ink); }
+    button { background: var(--accent); color: #fff; border: none; cursor: pointer; }
+    button.sec { background: transparent; color: var(--accent); border: 1px solid var(--accent); width: auto; margin: 8px 0 0; padding: 6px 12px; }
+    .linha { display: flex; gap: 8px; }
+    .item { border: 1px solid var(--line); border-radius: 8px; padding: 12px; margin-bottom: 8px; }
+    .topo { display: flex; justify-content: space-between; gap: 8px; align-items: baseline; }
+    .nome { font-weight: 600; }
+    .tag { font-size: 12px; padding: 2px 8px; border-radius: 6px; color: #fff; }
+    .tag.PERDIDO { background: var(--lost); }
+    .tag.ENCONTRADO { background: var(--found); }
+    .meta { color: var(--muted); font-size: 14px; margin: 4px 0 0; }
+    .devolvido { opacity: .55; }
+    .erro { color: var(--lost); min-height: 1.2em; margin: 0 0 8px; font-size: 14px; }
+    button:focus-visible, input:focus-visible, select:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+  </style>
+</head>
+<body>
+<main>
+  <h1>Achados e perdidos</h1>
+  <p class="sub">Perdeu ou achou algo no campus? Registre aqui.</p>
+
+  <section>
+    <h2>Cadastrar item</h2>
+    <form id="form">
+      <select id="tipo">
+        <option value="PERDIDO">Perdi algo</option>
+        <option value="ENCONTRADO">Achei algo</option>
+      </select>
+      <input id="nome" placeholder="Nome do item" required>
+      <input id="categoria" placeholder="Categoria (ex.: eletrônico)">
+      <input id="local" placeholder="Local" required>
+      <input id="descricao" placeholder="Descrição">
+      <input id="contato" placeholder="Seu contato" required>
+      <p class="erro" id="erro"></p>
+      <button type="submit">Salvar item</button>
+    </form>
+  </section>
+
+  <section>
+    <h2>Itens cadastrados</h2>
+    <div class="linha">
+      <input id="busca" placeholder="Buscar por nome, local ou categoria">
+      <select id="filtro" style="max-width: 150px;">
+        <option value="">Todos</option>
+        <option value="PERDIDO">Perdidos</option>
+        <option value="ENCONTRADO">Encontrados</option>
+      </select>
+    </div>
+    <div id="lista"></div>
+  </section>
+</main>
+
+<script>
+  const lista = document.getElementById('lista');
+  const erro = document.getElementById('erro');
+
+  async function carregar() {
+    const params = new URLSearchParams();
+    const busca = document.getElementById('busca').value.trim();
+    const filtro = document.getElementById('filtro').value;
+    if (busca) params.set('busca', busca);
+    if (filtro) params.set('tipo', filtro);
+
+    const resposta = await fetch('/itens?' + params.toString());
+    const itens = await resposta.json();
+
+    lista.replaceChildren();
+    if (itens.length === 0) {
+      const vazio = document.createElement('p');
+      vazio.className = 'meta';
+      vazio.textContent = 'Nenhum item encontrado. Cadastre o primeiro acima.';
+      lista.append(vazio);
+      return;
+    }
+    itens.forEach(item => lista.append(criarCartao(item)));
+  }
+
+  function criarCartao(item) {
+    const div = document.createElement('div');
+    div.className = 'item' + (item.devolvido ? ' devolvido' : '');
+
+    const topo = document.createElement('div');
+    topo.className = 'topo';
+    const nome = document.createElement('span');
+    nome.className = 'nome';
+    nome.textContent = item.nome;
+    const tag = document.createElement('span');
+    tag.className = 'tag ' + item.tipo;
+    tag.textContent = item.devolvido ? 'Devolvido' : (item.tipo === 'PERDIDO' ? 'Perdido' : 'Encontrado');
+    topo.append(nome, tag);
+
+    const local = document.createElement('p');
+    local.className = 'meta';
+    local.textContent = item.local + (item.categoria ? ' · ' + item.categoria : '');
+
+    const contato = document.createElement('p');
+    contato.className = 'meta';
+    contato.textContent = 'Contato: ' + item.contato;
+
+    div.append(topo, local);
+    if (item.descricao) {
+      const desc = document.createElement('p');
+      desc.className = 'meta';
+      desc.textContent = item.descricao;
+      div.append(desc);
+    }
+    div.append(contato);
+
+    if (!item.devolvido) {
+      const botao = document.createElement('button');
+      botao.className = 'sec';
+      botao.textContent = 'Marcar como devolvido';
+      botao.addEventListener('click', async () => {
+        await fetch('/itens/' + item.id + '/devolvido', { method: 'PATCH' });
+        carregar();
+      });
+      div.append(botao);
+    }
+    return div;
+  }
+
+  document.getElementById('form').addEventListener('submit', async (e) => {
+    e.preventDefault();
+    erro.textContent = '';
+    const dados = {
+      tipo: document.getElementById('tipo').value,
+      nome: document.getElementById('nome').value,
+      categoria: document.getElementById('categoria').value,
+      local: document.getElementById('local').value,
+      descricao: document.getElementById('descricao').value,
+      contato: document.getElementById('contato').value,
+    };
+    const resposta = await fetch('/itens', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(dados),
+    });
+    if (!resposta.ok) {
+      const corpo = await resposta.json();
+      erro.textContent = corpo.erro || 'Não foi possível salvar o item.';
+      return;
+    }
+    e.target.reset();
+    carregar();
+  });
+
+  document.getElementById('busca').addEventListener('input', carregar);
+  document.getElementById('filtro').addEventListener('change', carregar);
+  carregar();
+</script>
+</body>
+</html>
